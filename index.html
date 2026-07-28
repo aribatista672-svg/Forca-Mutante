@@ -1,0 +1,222 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Forca Mutante</title>
+  <style>
+    :root{--bg:#0f172a;--card:#0b1220;--accent:#22c55e;--muted:#94a3b8;--danger:#ef4444}
+    html,body{height:100%;margin:0;font-family:Inter,Segoe UI,Roboto,Helvetica,Arial,sans-serif;background:linear-gradient(180deg,#071029 0%, #0b1a2a 100%);color:#e6eef8}
+    main{max-width:900px;margin:32px auto;padding:24px;background:rgba(255,255,255,0.02);border-radius:12px;box-shadow:0 6px 30px rgba(2,6,23,0.6)}
+    h1{margin:0 0 8px;font-size:28px;letter-spacing:0.6px}
+    .meta{color:var(--muted);margin-bottom:18px}
+    #word{display:flex;gap:8px;margin:18px 0 12px;font-size:28px;flex-wrap:wrap}
+    .letter{min-width:28px;height:44px;border-bottom:3px solid rgba(255,255,255,0.08);display:flex;align-items:center;justify-content:center;font-weight:600}
+    #controls{display:flex;flex-wrap:wrap;gap:8px}
+    .btn-letter{width:36px;height:36px;border-radius:6px;border:0;background:rgba(255,255,255,0.03);color:#dbeafe;cursor:pointer}
+    .btn-letter[disabled]{opacity:0.35;cursor:default}
+    #status{margin-top:12px;color:var(--muted)}
+    #reset{margin-top:14px;padding:8px 12px;border-radius:8px;border:0;background:var(--accent);color:#042014;cursor:pointer}
+    footer{margin-top:18px;color:var(--muted);font-size:13px}
+    .hidden{display:none}
+    .hangman{width:160px;height:200px;background:transparent;position:relative;margin:6px 0}
+    .part{position:absolute;left:0;right:0;margin:auto;background:#cbd5e1}
+    .gallows{height:6px;width:6px;background:#cbd5e1}
+    /* simple hangman parts */
+    .base{bottom:0;left:16px;width:120px;height:6px}
+    .pole{bottom:0;left:40px;width:6px;height:150px}
+    .beam{top:0;left:40px;width:80px;height:6px}
+    .rope{top:6px;left:116px;width:2px;height:18px;background:#cbd5e1}
+    .head{top:26px;left:104px;width:32px;height:32px;border-radius:50%;border:3px solid #cbd5e1;background:transparent}
+    .body{top:64px;left:115px;width:2px;height:44px;background:#cbd5e1}
+    .armL{top:78px;left:96px;width:28px;height:2px;background:#cbd5e1;transform-origin:right}
+    .armR{top:78px;left:116px;width:28px;height:2px;background:#cbd5e1}
+    .legL{top:104px;left:96px;width:2px;height:36px;background:#cbd5e1}
+    .legR{top:104px;left:116px;width:2px;height:36px;background:#cbd5e1}
+    .win{color:var(--accent);font-weight:700}
+    .lose{color:var(--danger);font-weight:700}
+    @media (max-width:520px){main{margin:12px;padding:14px}h1{font-size:22px}#word{font-size:22px}}
+  </style>
+</head>
+<body>
+  <main>
+    <header>
+      <h1>Forca Mutante</h1>
+      <div class="meta">Jogo da forca simples — versão embutida. Boa sorte!</div>
+    </header>
+
+    <section style="display:flex;gap:20px;align-items:flex-start;flex-wrap:wrap">
+      <div style="flex:1;min-width:260px">
+        <p id="message">Adivinhe a palavra:</p>
+        <div id="word" aria-live="polite"></div>
+        <div id="status"></div>
+        <div style="margin-top:12px">
+          <button id="reset">Jogar novamente</button>
+        </div>
+      </div>
+
+      <div style="width:200px;flex-shrink:0">
+        <div class="hangman" aria-hidden="true">
+          <div class="part base"></div>
+          <div class="part pole"></div>
+          <div class="part beam"></div>
+          <div class="part rope"></div>
+          <div class="part head"></div>
+          <div class="part body"></div>
+          <div class="part armL"></div>
+          <div class="part armR"></div>
+          <div class="part legL"></div>
+          <div class="part legR"></div>
+        </div>
+        <div style="margin-top:8px;color:var(--muted);font-size:13px">Erros permitidos: <span id="maxWrong"></span></div>
+      </div>
+    </section>
+
+    <section style="margin-top:18px">
+      <div id="controls" aria-label="Letras"></div>
+    </section>
+
+    <footer>
+      Dica: clique nas letras ou use o teclado. Se quiser trocar a lista de palavras, edite o arquivo index.html no repositório.
+    </footer>
+  </main>
+
+  <script>
+    (function(){
+      // Lista de palavras exemplo — você pode editar para adicionar as suas palavras (sem acentos preferencialmente)
+      const WORDS = [
+        'MUTANTE','DINO','ESQUIZO','SUPER','ROBÔ','DRAGÃO','MONSTRO','ALIEN','POÇÃO','GALÁXIA','ASTRONAUTA'
+      ];
+
+      const maxWrong = 6;
+      let answer = '';
+      let guessed = new Set();
+      let wrong = 0;
+
+      const wordEl = document.getElementById('word');
+      const controlsEl = document.getElementById('controls');
+      const statusEl = document.getElementById('status');
+      const msgEl = document.getElementById('message');
+      const resetBtn = document.getElementById('reset');
+      const maxWrongEl = document.getElementById('maxWrong');
+
+      maxWrongEl.textContent = maxWrong;
+
+      function chooseWord(){
+        // escolhe palavra aleatória
+        return WORDS[Math.floor(Math.random()*WORDS.length)];
+      }
+
+      function renderWord(){
+        wordEl.innerHTML = '';
+        for(const ch of answer){
+          const span = document.createElement('div');
+          span.className = 'letter';
+          const show = guessed.has(ch);
+          span.textContent = show ? ch : '\u00A0'; // space when hidden
+          wordEl.appendChild(span);
+        }
+      }
+
+      function renderControls(){
+        controlsEl.innerHTML = '';
+        const A = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ';
+        for(const ch of A){
+          const btn = document.createElement('button');
+          btn.className = 'btn-letter';
+          btn.textContent = ch;
+          btn.dataset.letter = ch;
+          btn.addEventListener('click', onLetter);
+          controlsEl.appendChild(btn);
+        }
+      }
+
+      function updateHangmanParts(){
+        const parts = document.querySelectorAll('.hangman .part');
+        // parts order: base,pole,beam,rope,head,body,armL,armR,legL,legR
+        // show only from 4th index (head) onward as wrong increments
+        parts.forEach((p,i)=>{
+          // only head..legR are used for wrongs (indexes 4..9)
+          if(i>=4){
+            p.style.opacity = (i-4 < wrong) ? '1' : '0.08';
+          } else {
+            p.style.opacity = '1';
+          }
+        });
+      }
+
+      function onLetter(e){
+        const ch = e.currentTarget.dataset.letter;
+        if(!ch) return;
+        if(guessed.has(ch)) return;
+        guessed.add(ch);
+        e.currentTarget.disabled = true;
+        if(answer.includes(ch)){
+          renderWord();
+        } else {
+          wrong++;
+        }
+        checkGameState();
+      }
+
+      function checkGameState(){
+        renderWord();
+        updateHangmanParts();
+        const won = [...answer].every(ch => guessed.has(ch));
+        if(won){
+          statusEl.textContent = 'Parabéns — você ganhou!';
+          statusEl.className = 'win';
+          disableAllLetters();
+          msgEl.textContent = 'Parabéns — palavra descoberta!';
+        } else if(wrong >= maxWrong){
+          statusEl.textContent = 'Você perdeu — fim de jogo.';
+          statusEl.className = 'lose';
+          revealAnswer();
+          disableAllLetters();
+          msgEl.textContent = 'Que pena — a palavra era:';
+          const reveal = document.createElement('div'); reveal.style.marginTop='8px'; reveal.style.fontWeight='700'; reveal.textContent = answer;
+          statusEl.appendChild(reveal);
+        } else {
+          statusEl.textContent = `Erros: ${wrong} de ${maxWrong}`;
+          statusEl.className = '';
+        }
+      }
+
+      function disableAllLetters(){
+        document.querySelectorAll('.btn-letter').forEach(b=>b.disabled=true);
+      }
+
+      function revealAnswer(){
+        guessed = new Set(answer.split(''));
+        renderWord();
+      }
+
+      function start(){
+        answer = chooseWord();
+        // normalize to uppercase and remove accents if necessary — here assume WORDS are plain uppercase
+        guessed = new Set();
+        wrong = 0;
+        msgEl.textContent = 'Adivinhe a palavra!';
+        renderControls();
+        renderWord();
+        updateHangmanParts();
+        statusEl.textContent = '';
+      }
+
+      resetBtn.addEventListener('click', start);
+
+      // keyboard support
+      window.addEventListener('keydown', (ev)=>{
+        const k = ev.key.toUpperCase();
+        if(/^[A-Z]$/.test(k)){
+          const btn = document.querySelector(`.btn-letter[data-letter='${k}']`);
+          if(btn && !btn.disabled) btn.click();
+        }
+      });
+
+      // inicializa
+      start();
+    })();
+  </script>
+</body>
+</html>
